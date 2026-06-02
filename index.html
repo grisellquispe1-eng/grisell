@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gestión de Estudiantes y Asistencia QR</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <style>
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+    </style>
+</head>
+<body class="bg-gray-50 font-sans text-gray-800">
+
+    <nav class="bg-blue-600 text-white p-4 shadow-md sticky top-0 z-50">
+        <div class="container mx-auto flex justify-between items-center">
+            <h1 class="text-xl font-bold tracking-wide">🎓 Sistema Escolar Pro</h1>
+            <div class="space-x-2">
+                <button onclick="switchTab('estudiantes')" class="px-4 py-2 rounded hover:bg-blue-700 transition font-medium">Estudiantes</button>
+                <button onclick="switchTab('asistencia')" class="px-4 py-2 rounded hover:bg-blue-700 transition font-medium">Asistencia & QR</button>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container mx-auto p-4 md:p-6 max-w-7xl">
+        
+        <div id="tab-estudiantes" class="tab-content active">
+            <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
+                <div>
+                    <h2 class="text-2xl font-bold text-gray-900">Panel de Estudiantes</h2>
+                    <p class="text-sm text-gray-500">Administra los datos personales de los alumnos.</p>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    <button onclick="openStudentModal()" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded shadow transition flex items-center gap-2 text-sm font-semibold">
+                        ➕ Nuevo Estudiante
+                    </button>
+                    <button onclick="exportBackup()" class="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded shadow transition flex items-center gap-2 text-sm font-semibold">
+                        💾 Exportar Backup (JS)
+                    </button>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-xl shadow overflow-x-auto border border-gray-100">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-gray-100 text-gray-700 uppercase text-xs tracking-wider border-b border-gray-200">
+                            <th class="p-4">DNI</th>
+                            <th class="p-4">Estudiante</th>
+                            <th class="p-4">Género</th>
+                            <th class="p-4">Edad</th>
+                            <th class="p-4">Teléfono</th>
+                            <th class="p-4 text-center">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody id="lista-estudiantes" class="divide-y divide-gray-100 text-sm">
+                        </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div id="tab-asistencia" class="tab-content">
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                
+                <div class="bg-white p-6 rounded-xl shadow border border-gray-100">
+                    <h3 class="text-lg font-bold mb-2 text-gray-900 flex items-center gap-2">📷 Escáner de Asistencia QR</h3>
+                    <p class="text-xs text-gray-500 mb-4">Apunta al código QR del estudiante (Debe contener el DNI).</p>
+                    <div id="reader" class="w-full bg-black rounded-lg overflow-hidden" style="max-width: 100%;"></div>
+                    <div class="mt-4 flex gap-2">
+                        <button onclick="startScanner()" class="w-full bg-blue-600 text-white py-2 rounded text-sm font-semibold hover:bg-blue-700 transition">Encender Cámara</button>
+                        <button onclick="stopScanner()" class="w-full bg-red-500 text-white py-2 rounded text-sm font-semibold hover:bg-red-600 transition">Apagar</button>
+                    </div>
+                </div>
+
+                <div class="lg:col-span-2 bg-white p-6 rounded-xl shadow border border-gray-100">
+                    <div class="flex justify-between items-center mb-4">
+                        <h3 class="text-lg font-bold text-gray-900">📅 Control de Asistencias Diario</h3>
+                        <button onclick="openManualAttendanceModal()" class="bg-blue-50 text-blue-600 border border-blue-200 hover:bg-blue-100 px-3 py-1.5 rounded text-xs font-semibold transition">
+                            ✍️ Registro Manual
+                        </button>
+                    </div>
+                    
+                    <div class="mb-4">
+                        <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Filtrar por Fecha:</label>
+                        <input type="date" id="filter-date" onchange="renderAttendance()" class="border border-gray-300 rounded p-2 text-sm w-full md:w-48 bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+
+                    <div class="overflow-x-auto border border-gray-100 rounded-lg">
+                        <table class="w-full text-left text-sm">
+                            <thead>
+                                <tr class="bg-gray-50 text-gray-600 font-semibold border-b border-gray-200">
+                                    <th class="p-3">Fecha</th>
+                                    <th class="p-3">Estudiante (DNI)</th>
+                                    <th class="p-3">Estado</th>
+                                    <th class="p-3 text-center">Acciones</th>
+                                </tr>
+                            </thead>
+                            <tbody id="lista-asistencias" class="divide-y divide-gray-100">
+                                </tbody>
+                        </table>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // 1. BASE DE DATOS INICIAL CON LOS 20 REGISTROS SOLICITADOS
+        let estudiantes = [
+            { dni: "45781239", nombres: "Carlos Alberto", apellidos: "Mendoza Ruiz", genero: "M", edad: 19, telefono: "981-234-567" },
+            { dni: "72145698", nombres: "Ana Sofía", apellidos: "Benítez Castro", genero: "F", edad: 21, telefono: "945-871-236" },
+            { dni: "10457892", nombres: "Luis Fernando", apellidos: "Quispe Palomino", genero: "M", edad: 22, telefono: "912-345-678" },
+            { dni: "48963214", nombres: "María Fernanda", apellidos: "Gómez Delgado", genero: "F", edad: 18, telefono: "967-412-589" },
+            { dni: "60124578", nombres: "Juan Diego", Torres: "Valencia", genero: "M", edad: 20, apellidos: "Torres Valencia", telefono: "934-567-812" },
+            { dni: "33457812", nombres: "Camila Belén", apellidos: "Rojas Gutiérrez", genero: "F", edad: 23, telefono: "999-123-456" },
+            { dni: "55124789", nombres: "Mateo Alejandro", apellidos: "Silva Paredes", genero: "M", edad: 19, telefono: "921-784-512" },
+            { dni: "70412589", nombres: "Valentina Paz", apellidos: "Morales Espinosa", genero: "F", edad: 20, telefono: "956-321-478" },
+            { dni: "12457896", nombres: "Lucas Gabriel", apellidos: "Flores Chávez", genero: "M", edad: 24, telefono: "978-654-321" },
+            { dni: "41257893", nombres: "Valeria Nicole", apellidos: "Castillo Ortiz", genero: "F", edad: 21, telefono: "915-987-654" },
+            { dni: "25413698", nombres: "Nicolás André", apellidos: "Ramos Medina", genero: "M", edad: 18, telefono: "941-258-369" },
+            { dni: "73415962", nombres: "Daniela Alejandra", apellidos: "Vargas Machuca", genero: "F", edad: 22, telefono: "963-852-741" },
+            { dni: "46985214", nombres: "Sebastián José", apellidos: "Herrera Farfán", genero: "M", edad: 20, telefono: "987-147-258" },
+            { dni: "15984726", nombres: "Gabriela Inés", apellidos: "Salazar Wong", genero: "F", edad: 19, telefono: "954-632-178" },
+            { dni: "62314578", nombres: "Diego Alonso", apellidos: "Villanueva Cruz", genero: "M", edad: 23, telefono: "922-369-147" },
+            { dni: "71458963", nombres: "Luciana del Pilar", apellidos: "Ríos Neyra", genero: "F", edad: 21, telefono: "974-159-632" },
+            { dni: "30214578", nombres: "Santiago Omar", apellidos: "Guerrero Pinto", genero: "M", edad: 20, telefono: "911-456-789" },
+            { dni: "49652147", nombres: "Andrea Carolina", apellidos: "Merino Franco", genero: "F", edad: 18, telefono: "933-258-147" },
+            { dni: "52147863", nombres: "Matías Ignacio", apellidos: "Bravo Ugarte", genero: "M", edad: 22, telefono: "966-987-123" },
+            { dni: "75412369", nombres: "Claudia Jimena", apellidos: "Solís Lazarte", genero: "F", edad: 25, telefono: "985-321-654" }
+        ];
+
+        let asistencias = [];
+        let html5QrCode;
+
+        // Configurar la fecha actual por defecto en el filtro
+        document.getElementById('filter-date').value = new Date().toISOString().split('T')[0];
+
+        // Inicialización al cargar la página
+        document.addEventListener("DOMContentLoaded", () => {
+            renderStudents();
+            renderAttendance();
+        });
+
+        // 2. NAVEGACIÓN ENTRE TABS
+        function switchTab(tab) {
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+            document.getElementById(`tab-${tab}`).classList.add('active');
+            if (tab !== 'asistencia') stopScanner();
+        }
+
+        // 3. RENDERIZADO DE TABLAS
+        function renderStudents() {
+            const tbody = document.getElementById('lista-estudiantes');
+            tbody.innerHTML = '';
+            estudiantes.forEach((est, index) => {
+                tbody.innerHTML += `
+                    <tr class="hover:bg-gray-50 border-b border-gray-100 transition">
+                        <td class="p-4 font-mono font-semibold text-gray-700">${est.dni}</td>
+                        <td class="p-4 font-medium text-gray-900">${est.apellidos}, ${est.nombres}</td>
+                        <td class="p-4"><span class="px-2 py-1 rounded text-xs font-bold ${est.genero === 'M' ? 'bg-blue-100 text-blue-700':'bg-pink-100 text-pink-700'}">${est.genero}</span></td>
+                        <td class="p-4">${est.edad} años</td>
+                        <td class="p-4 text-gray-600">${est.telefono}</td>
+                        <td class="p-4 text-center space-x-1 whitespace-nowrap">
+                            <button onclick="openStudentModal(${index})" class="bg-amber-500 hover:bg-amber-600 text-white text-xs px-2.5 py-1.5 rounded transition font-medium">✏️ Editar</button>
+                            <button onclick="deleteStudent(${index})" class="bg-red-600 hover:bg-red-700 text-white text-xs px-2.5 py-1.5 rounded transition font-medium">🗑️ Borrar</button>
+                        </td>
+                    </tr>
+                `;
+            });
+        }
+
+        function renderAttendance() {
+            const tbody = document.getElementById('lista-asistencias');
+            const targetDate = document.getElementById('filter-date').value;
+            tbody.innerHTML = '';
+
+            const filtered = asistencias.filter(a => a.fecha === targetDate);
+
+            if(filtered.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="4" class="p-6 text-center text-gray-400">No hay registros de asistencia para esta fecha.</td></tr>`;
+                return;
+            }
+
+            filtered.forEach((asist) => {
+                const est = estudiantes.find(e => e.dni === asist.dni);
+                const nombreCompleto = est ? `${est.apellidos}, ${est.nombres}` : "Estudiante no registrado";
+                const badgeColor = asist.estado === 'Presente' ? 'bg-green-100 text-green-800' : asist.estado === 'Tardanza' ? 'bg-yellow-100 text-yellow-800' : 'bg-red-100 text-red-800';
+                
+                tbody.innerHTML += `
+                    <tr class="hover:bg-gray-50 border-b border-gray-100 transition">
+                        <td class="p-3 text-gray-600 font-mono">${asist.fecha}</td>
+                        <td class="p-3 font-medium text-gray-800">${nombreCompleto} <span class="text-xs text-gray-400 font-mono">(${asist.dni})</span></td>
+                        <td class="p-3"><span class="px-2 py-0.5 rounded text-xs font-bold ${badgeColor}">${asist.estado}</span></td>
+                        <td class="p-3 text-center">
+                            <button onclick="deleteAttendance('${asist.dni}', '${asist.fecha}')" class="text-red-500 hover:text-red-700 font-medium text-xs">Eliminar</button>
+                        </td>
+                    </tr>
+                `;
+            });
+        }
+
+        // 4. SMART FORMULARIO INTERACTIVO (CREAR / EDITAR) CON SWEETALERT2
+        async function openStudentModal(index = null) {
+            const isEdit = index !== null;
+            const est = isEdit ? estudiantes[index] : { dni: '', nombres: '', apellidos: '', genero: 'M', edad: '', telefono: '' };
+
+            const { value: formValues } = await Swal.fire({
+                title: isEdit ? '📝 Editar Estudiante' : '➕ Registrar Estudiante',
+                html: `
+                    <div class="text-left space-y-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-gray-600 mb-1">DNI:</label>
+                            <input id="swal-dni" class="swal2-input w-full m-0 p-2 border border-gray-300 rounded text-sm focus:ring-2 focus:ring-blue-500" value="${est.dni}" ${isEdit ? 'disabled bg-gray-100' : ''} placeholder="DNI numérico">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-gray-600 mb-1">Nombres:</label>
+                            <input id="swal-nombres" class="swal2-input w-full m-0 p-2 border border-gray-300 rounded text-sm" value="${est.nombres}" placeholder="Ej. Juan Carlos">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-gray-600 mb-1">Apellidos:</label>
+                            <input id="swal-apellidos" class="swal2-input w-full m-0 p-2 border border-gray-300 rounded text-sm" value="${est.apellidos}" placeholder="Ej. Pérez Gómez">
+                        </div>
+                        <div class="grid grid-cols-2 gap-2">
+                            <div>
+                                <label class="block text-xs font-semibold text-gray-600 mb-1">Género:</label>
+                                <select id="swal-genero" class="w-full p-2 border border-gray-300 rounded text-sm bg-white">
+                                    <option value="M" ${est.genero==='M'?'selected':''}>Masculino</option>
+                                    <option value="F" ${est.genero==='F'?'selected':''}>Femenino</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-gray-600 mb-1">Edad:</label>
+                                <input id="swal-edad" type="number" class="swal2-input w-full m-0 p-2 border border-gray-300 rounded text-sm" value="${est.edad}" placeholder="Años">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-gray-600 mb-1">Teléfono:</label>
+                            <input id="swal-telefono" class="swal2-input w-full m-0 p-2 border border-gray-300 rounded text-sm" value="${est.telefono}" placeholder="Ej. 999-999-999">
+                        </div>
+                    </div>
+                `,
+                focusConfirm: false,
+                showCancelButton: true,
+                confirmButtonText: 'Guardar',
+                cancelButtonText: 'Cancelar',
+                confirmButtonColor: '#2563eb',
+                preConfirm: () => {
+                    const dni = document.getElementById('swal-dni').value.trim();
+                    const nombres = document.getElementById('swal-nombres').value.trim();
+                    const apellidos = document.getElementById('swal-apellidos').value.trim();
+                    const genero = document.getElementById('swal-genero').value;
+                    const edad = document.getElementById('swal-edad').value.trim();
+                    const telefono = document.getElementById('swal-telefono').value.trim();
+
+                    if (!dni || !nombres || !apellidos || !edad || !telefono) {
+                        Swal.showValidationMessage('Por favor completa todos los campos obligatorios');
+                        return false;
+                    }
+                    if(!isEdit && estudiantes.some(e => e.dni === dni)) {
+                        Swal.showValidationMessage('El DNI ingresado ya pertenece a un estudiante registrado');
+                        return false;
+                    }
+                    return { dni, nombres, apellidos, genero, edad: parseInt(edad), telefono };
+                }
+            });
+
+            if (formValues) {
+                if (isEdit) {
+                    estudiantes[index] = formValues;
+                    Swal.fire('¡Actualizado!', 'Datos modificados correctamente.', 'success');
+                } else {
+                    estudiantes.push(formValues);
+                    Swal.fire('¡Registrado!', 'El estudiante fue añadido exitosamente.', 'success');
+                }
+                renderStudents();
+            }
+        }
+
+        // 5. ELIMINAR ESTUDIANTE
+        function deleteStudent(index) {
+            Swal.fire({
+                title: '¿Estás seguro?',
+                text: `Se borrará al estudiante ${estudiantes[index].nombres}. Esta acción no se puede deshacer.`,
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#dc2626',
+                cancelButtonColor: '#4b5563',
+                confirmButtonText: 'Sí, eliminar',
+                cancelButtonText: 'Cancelar'
+            }).then((result) => {
+                if (result.isConfirmed) {
+                    estudiantes.splice(index, 1);
+                    renderStudents();
+                    Swal.fire('Eliminado', 'Registro borrado.', 'success');
+                }
+            });
+        }
+
+        // 6. GESTIÓN MANUAL DE ASISTENCIA
+        async function openManualAttendanceModal() {
+            let optionsHtml = estudiantes.map(e => `<option value="${e.dni}">${e.apellidos}, ${e.nombres} (${e.dni})</option>`).join('');
+            
+            const { value: attendanceValues } = await Swal.fire({
+                title: '✍️ Registro Manual de Asistencia',
+                html: `
+                    <div class="text-left space-y-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-gray-600 mb-1">Seleccionar Alumno:</label>
+                            <select id="swal-asist-dni" class="w-full p-2 border border-gray-300 rounded text-sm bg-white">${optionsHtml}</select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-gray-600 mb-1">Fecha:</label>
+                            <input id="swal-asist-fecha" type="date" class="w-full p-2 border border-gray-300 rounded text-sm bg-gray-50" value="${new Date().toISOString().split('T')[0]}">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-gray-600 mb-1">Estado:</label>
+                            <select id="swal-asist-estado" class="w-full p-2 border border-gray-300 rounded text-sm bg-white">
+                                <option value="Presente">Presente</option>
+                                <option value="Tardanza">Tardanza</option>
+                                <option value="Falta">Falta</option>
+                            </select>
+                        </div>
+                    </div>
+                `,
+                showCancelButton: true,
+                confirmButtonColor: '#2563eb',
+                confirmButtonText: 'Registrar',
+                preConfirm: () => {
+                    return {
+                        dni: document.getElementById('swal-asist-dni').value,
+                        fecha: document.getElementById('swal-asist-fecha').value,
+                        estado: document.getElementById('swal-asist-estado').value
+                    };
+                }
+            });
+
+            if(attendanceValues) {
+                registerAttendanceLogic(attendanceValues.dni, attendanceValues.fecha, attendanceValues.estado);
+            }
+        }
+
+        // Lógica de guardado e inyección de asistencia
+        function registerAttendanceLogic(dni, fecha, estado) {
+            // Verificar si el alumno ya registra asistencia ese día
+            const existIndex = asistencias.findIndex(a => a.dni === dni && a.fecha === fecha);
+            if(existIndex !== -1) {
+                asistencias[existIndex].estado = estado;
+            } else {
+                asistencias.push({ dni, fecha, estado });
+            }
+            renderAttendance();
+            Swal.fire({ icon: 'success', title: 'Asistencia Guardada', text: `DNI: ${dni} marcado como ${estado}`, timer: 1500, showConfirmButton: false });
+        }
+
+        function deleteAttendance(dni, fecha) {
+            asistencias = asistencias.filter(a => !(a.dni === dni && a.fecha === fecha));
+            renderAttendance();
+        }
+
+        // 7. INTEGRACIÓN E INICIALIZACIÓN DE LA CÁMARA QR (MÓVIL / PC)
+        function startScanner() {
+            if (!html5QrCode) {
+                html5QrCode = new Html5Qrcode("reader");
+            }
+            
+            const config = { fps: 10, qrbox: { width: 250, height: 250 } };
+            
+            // Usará por defecto "environment" (cámara trasera del celular)
+            html5QrCode.start(
+                { facingMode: "environment" }, 
+                config,
+                (decodedText) => {
+                    // Acción al leer exitosamente un código QR (Debe contener el DNI)
+                    const estudianteExiste = estudiantes.some(e => e.dni === decodedText.trim());
+                    if (estudianteExiste) {
+                        const hoy = new Date().toISOString().split('T')[0];
+                        registerAttendanceLogic(decodedText.trim(), hoy, "Presente");
+                        // Breve pausa para evitar lecturas consecutivas idénticas instantáneas
+                        stopScanner();
+                        setTimeout(() => startScanner(), 3000);
+                    } else {
+                        Swal.fire('Error de Lectura', `El DNI escaneado (${decodedText}) no está en el sistema.`, 'error');
+                    }
+                },
+                (errorMessage) => { /* Silenciar logs redundantes de escaneo en progreso */ }
+            ).catch(err => {
+                Swal.fire('Error de Cámara', 'No se pudo acceder a la cámara. Concede permisos.', 'error');
+            });
+        }
+
+        function stopScanner() {
+            if (html5QrCode && html5QrCode.isScanning) {
+                html5QrCode.stop().then(() => {
+                    document.getElementById('reader').innerHTML = "";
+                });
+            }
+        }
+
+        // 8. EXPORTAR ARCHIVO JS (BACKUP)
+        function exportBackup() {
+            const dataToExport = `// BACKUP DATA\nconst backupEstudiantes = ${JSON.stringify(estudiantes, null, 2)};\nconst backupAsistencias = ${JSON.stringify(asistencias, null, 2)};`;
+            const blob = new Blob([dataToExport], { type: "application/javascript;charset=utf-8" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `backup_sistema_escolar_${new Date().toISOString().split('T')[0]}.js`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            Swal.fire('¡Éxito!', 'Archivo de backup JS descargado correctamente.', 'success');
+        }
+    </script>
+</body>
+</html>
